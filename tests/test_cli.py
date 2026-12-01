@@ -184,7 +184,22 @@ def test_digest_no_pdf_does_not_call_model(digest_data, model_transport, monkeyp
     with model_transport(unexpected_call):
         assert cli.main(["digest", "600519", "--days", "30", "--max-reads", "1"]) == 0
     assert len(attempts) == 1
-    assert "未能读取可用的研报正文" in capsys.readouterr().out
+    captured = capsys.readouterr()
+    assert "未能读取可用的研报正文" in captured.out
+    assert "跳过正文：中邮证券（2026-11-19）扫描件" in captured.err
+
+
+def test_digest_logs_reports_without_quotable_passages(digest_data, model_transport, monkeypatch, capsys):
+    monkeypatch.setattr(ReportReader, "full_text", lambda self, url: "收" * 600)
+
+    def unexpected_call(request):
+        pytest.fail("没有合格节选时不应调用模型")
+
+    with model_transport(unexpected_call):
+        assert cli.main(["digest", "600519", "--days", "30", "--max-reads", "1"]) == 0
+    captured = capsys.readouterr()
+    assert "无合格节选：中邮证券（2026-11-19）" in captured.err
+    assert "未能读取可用的研报正文" in captured.out
 
 
 def test_digest_empty_window_does_not_fetch_prices_or_call_model(digest_data, model_transport, monkeypatch, capsys):

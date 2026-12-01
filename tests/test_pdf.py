@@ -40,6 +40,26 @@ def test_reader_empty_text(tmp_path, monkeypatch):
         reader.read("u")
 
 
+@pytest.mark.parametrize(("text", "is_garbled"), [
+    # 实测：中航证券研报字体缺映射，抽出 36% 的同一汉字。
+    ("证券研究报告" * 60 + "联" * 700, True),
+    ("公司实现营业收入增长，归母净利润保持稳定。" * 40, False),
+    ("联" * 100, False),  # 过短不判，避免把小段正常文本误伤
+])
+def test_garbled_text_detection(text, is_garbled):
+    from rra.pdf import garbled
+
+    assert garbled(text) is is_garbled
+
+
+def test_reader_rejects_garbled_text(tmp_path, monkeypatch):
+    garbage = "证券研究报告" + "联" * 700
+    monkeypatch.setattr("rra.pdf.extract_text", lambda b: garbage)
+    reader = ReportReader(FileCache(tmp_path), downloader=lambda u: b"")
+    with pytest.raises(DataError, match="文字层异常"):
+        reader.read("u")
+
+
 @pytest.mark.network
 def test_real_pdf(tmp_path):
     from rra.data import MarketData

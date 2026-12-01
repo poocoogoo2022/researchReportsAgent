@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import re
+from collections import Counter
 from typing import Callable
 
 import requests
@@ -48,6 +49,14 @@ def clean_text(text: str) -> str:
     return "\n".join(lines)
 
 
+def garbled(text: str) -> bool:
+    """字体缺少 Unicode 映射时，抽取结果会退化成同一字符大量重复（如实测的“联联联…”）。"""
+    chars = [ch for ch in text if ch.strip()]
+    if len(chars) < 500:
+        return False
+    return Counter(chars).most_common(1)[0][1] / len(chars) > 0.25
+
+
 def truncate(text: str, max_chars: int) -> str:
     if len(text) <= max_chars:
         return text
@@ -63,6 +72,8 @@ class ReportReader:
         text = self.cache.get_text("pdf", pdf_url, None, lambda: extract_text(self.downloader(pdf_url)))
         if not text.strip():
             raise DataError("PDF 中未抽取到文字（可能是扫描件）")
+        if garbled(text):
+            raise DataError("PDF 文字层异常（字符大量重复，可能字体缺少映射）")
         return text
 
     def read(self, pdf_url: str, max_chars: int = 8000) -> str:

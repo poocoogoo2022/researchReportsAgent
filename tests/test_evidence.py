@@ -138,6 +138,17 @@ def test_no_dated_period_allowed_for_a_risk_but_not_a_comparison():
     assert any("报告期无法识别 1" in line for line in logs)
 
 
+def test_difference_admitting_different_definitions_is_rejected():
+    same_period = {id_: {**data, "text": "26Q3费用率同比上升。"} for id_, data in EXCERPTS.items()}
+    payload = {"themes": [], "differences": [
+        {"text": "两家费用率口径不同：销管研费率 11.58%，期间费用率 12.6%。", "sources": ["P001", "P002"]},
+    ], "risks": []}
+    logs = []
+    out = "\n".join(_render_findings(json.dumps(payload), same_period, index_passages(same_period), log=logs.append))
+    assert "口径不同" not in out
+    assert any("口径不同非分歧 1" in line for line in logs)
+
+
 def test_comparison_requires_two_distinct_institutions():
     excerpts = {id_: {**data, "org": "同一机构", "text": KAIYUAN} for id_, data in EXCERPTS.items()}
     logs = []

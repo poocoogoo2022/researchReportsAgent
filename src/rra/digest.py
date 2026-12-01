@@ -107,6 +107,10 @@ def _render_findings(content: str | None, excerpts: dict[str, dict], passages: d
             if re.search(r"https?://", text, re.IGNORECASE):
                 rejected["要点含外部链接"] += 1
                 continue
+            if key == "differences" and re.search(r"口径(?:不同|差异|不一致)|定义(?:不同|有差异)|指标不同", text):
+                # 模型自述口径不同，说明比的是两套指标，不是券商分歧。
+                rejected["口径不同非分歧"] += 1
+                continue
             sources, reason = resolve_sources(item.get("sources"), passages, excerpts, comparison=key == "differences")
             if reason is not None:
                 rejected[reason] += 1
@@ -164,11 +168,18 @@ def build_digest(
         try:
             # 引文只允许来自抽取文本，不把截断提示混入可引用原文。
             text = reader.full_text(r["pdf_url"])[:5000]
-        except DataError:
+        except DataError as exc:
+            if log:
+                log(f"  跳过正文：{r['org']}（{r['date']}）{exc}")
             continue
         excerpts[r["report_id"]] = {**r, "text": text}
 
     passages = index_passages(excerpts)
+    if log:
+        used = {p.report_id for p in passages.values()}
+        for report_id, excerpt in excerpts.items():
+            if report_id not in used:
+                log(f"  无合格节选：{excerpt['org']}（{excerpt['date']}）正文未形成合格句子（过短、过长或无句末标点）")
     sections.append("## 正文归纳（AI）")
     if max_reads == 0:
         sections.append("本次只生成统计，未读取研报正文。")
