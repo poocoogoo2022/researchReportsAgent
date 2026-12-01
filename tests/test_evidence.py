@@ -138,6 +138,22 @@ def test_no_dated_period_allowed_for_a_risk_but_not_a_comparison():
     assert any("报告期无法识别 1" in line for line in logs)
 
 
+def test_real_same_period_same_metric_difference_is_accepted():
+    """实跑节选：太平洋与华安对 26Q3 归母净利率的数值不同，同期间同指标应可进入分歧。"""
+    excerpts = {
+        "pacific": {"org": "太平洋", "date": "2026-11-13", "pdf_url": "https://pdf.dfcfw.com/p.pdf",
+                    "text": "26Q3归母净利率约 49.55%， 较上年同期基本持平。"},
+        "huaan": {"org": "华安证券", "date": "2026-11-08", "pdf_url": "https://pdf.dfcfw.com/h.pdf",
+                  "text": "26Q3 公司归母净利率 48.7%（同比+0.4pct），税金率下降是主要影 响因素。"},
+    }
+    payload = {"themes": [], "differences": [
+        {"text": "两家的 26Q3 归母净利率相差约 0.85 个百分点。", "sources": ["P001", "P002"]},
+    ], "risks": []}
+    out = "\n".join(_render_findings(json.dumps(payload), excerpts, index_passages(excerpts)))
+    assert "两家的 26Q3 归母净利率相差约 0.85 个百分点" in out
+    assert out.count("（报告期：2026Q3）") == 2
+
+
 def test_difference_admitting_different_definitions_is_rejected():
     same_period = {id_: {**data, "text": "26Q3费用率同比上升。"} for id_, data in EXCERPTS.items()}
     payload = {"themes": [], "differences": [
