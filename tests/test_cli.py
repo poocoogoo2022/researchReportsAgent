@@ -118,12 +118,14 @@ def test_digest_renders_its_own_tables_and_resolves_citations(model_transport, d
         calls.append(body)
         assert "tools" not in body
         [excerpt] = json.loads(body["messages"][-1]["content"])
-        assert excerpt["report_id"] == "H3_A_1"
+        assert excerpt["org"] == "中邮证券"
+        [passage] = excerpt["passages"]
+        assert passage == {"id": "P001", "period": None, "year_inferred": False, "text": "研报正文节选：直销增长。"}
         assert "forecasts" not in excerpt and "pdf_url" not in excerpt
-        source = {"report_id": "H3_A_1", "quote": "研报正文节选：直销增长。", "period": None}
+        source = "P001"
         findings = {"themes": [
             {"text": "直销增长。", "sources": [source]},
-            {"text": "未读报告的结论", "sources": [{**source, "report_id": "H3_B_1"}]},
+            {"text": "未读报告的结论", "sources": ["P999"]},
             {"text": "杜撰链接：https://example.test", "sources": [source]},
             {"text": "无引用的结论", "sources": []},
         ], "differences": [], "risks": []}
@@ -133,7 +135,12 @@ def test_digest_renders_its_own_tables_and_resolves_citations(model_transport, d
     with model_transport(handler):
         assert cli.main(["digest", "600519", "--days", "30", "--max-reads", "1", "-o", str(output)]) == 0
     assert len(calls) == 1
-    out = capsys.readouterr().out
+    captured = capsys.readouterr()
+    out = captured.out
+    assert "核心逻辑：保留 1/4" in captured.err
+    assert "引文编号无法定位 1" in captured.err and "来源不足 1" in captured.err
+    assert "要点含外部链接 1" in captured.err
+    assert "example.test" not in captured.err and "研报正文节选" not in captured.err
     assert output.read_text(encoding="utf-8") == out
     assert "区间内有 2 家机构发布 2 份研报" in out
     assert "| 买入 | 1 |" in out and "| 增持 | 1 |" in out

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from datetime import date
 from html import escape
 from typing import Any, Callable
@@ -11,7 +12,7 @@ from urllib.parse import quote
 
 from . import analysis
 from .data import DataError, MarketData, normalize_code
-from .evidence import validate_sources
+from .evidence import Evidence, index_passages, resolve_sources
 from .llm import LLMClient
 from .pdf import ReportReader
 from .prompts import DIGEST_SYSTEM
@@ -78,7 +79,8 @@ def _render_statistics(reports: list[dict], returns: list[dict] | None) -> list[
     return sections
 
 
-def _render_findings(content: str | None, excerpts: dict[str, dict]) -> list[str]:
+def _render_findings(content: str | None, excerpts: dict[str, dict], passages: dict[str, Evidence],
+                     log: Callable[[str], None] | None = None) -> list[str]:
     if not content or not content.strip():
         raise DataError("模型未返回正文，未生成报告")
     text = content.strip()
@@ -93,23 +95,33 @@ def _render_findings(content: str | None, excerpts: dict[str, dict]) -> list[str
     rendered = []
     for key, heading in _SECTIONS.items():
         lines = []
+        rejected = Counter()
+        total = len(data[key])
+        if total > 4:
+            rejected["超过要点上限"] = total - 4
         for item in data[key][:4]:
-            if not isinstance(item, dict):
-                continue
-            text = item.get("text")
+            text = item.get("text") if isinstance(item, dict) else None
             if not isinstance(text, str) or not text.strip() or len(text) > 240 or len(text.splitlines()) != 1:
+                rejected["无效要点文本"] += 1
                 continue
             if re.search(r"https?://", text, re.IGNORECASE):
+                rejected["要点含外部链接"] += 1
                 continue
-            sources = validate_sources(item.get("sources"), excerpts, comparison=key == "differences")
-            if not sources:
+            sources, reason = resolve_sources(item.get("sources"), passages, excerpts, comparison=key == "differences")
+            if reason is not None:
+                rejected[reason] += 1
                 continue
             lines.append(f"- {_inline(text.strip())}")
             for source in sources:
                 citation = _citation(excerpts[source.report_id])
                 period = source.period or "未识别"
+                if source.year_inferred:
+                    period += "，年份据同篇推定"
                 lines.append(f"  - {citation}（报告期：{period}）：「{_inline(source.quote)}」")
-        empty = "没有通过引文与报告期校验的要点。" if data[key] else "模型未从已读节选提取该类要点。"
+        if log:
+            reasons = "，".join(f"{reason} {count}" for reason, count in sorted(rejected.items()))
+            log(f"  引文校验 · {heading}：保留 {total - sum(rejected.values())}/{total}" + (f"（{reasons}）" if reasons else ""))
+        empty = "没有通过引文与报告期校验的要点。" if total else "模型未从已读节选提取该类要点。"
         rendered.extend([f"### {heading}", "\n".join(lines) or empty])
     return rendered
 
@@ -156,21 +168,31 @@ def build_digest(
             continue
         excerpts[r["report_id"]] = {**r, "text": text}
 
+    passages = index_passages(excerpts)
     sections.append("## 正文归纳（AI）")
     if max_reads == 0:
         sections.append("本次只生成统计，未读取研报正文。")
-    elif not excerpts:
+    elif not passages:
         sections.append("未能读取可用的研报正文，本次仅展示统计。")
     else:
-        sections.append(f"仅依据已读取的 {len(excerpts)} 份正文节选（尝试 {attempts} 份），不代表全部研报。")
-        payload = [{k: r[k] for k in ("report_id", "org", "date", "title", "text")} for r in excerpts.values()]
+        used_reports = {p.report_id for p in passages.values()}
+        sections.append(f"仅依据 {len(used_reports)} 份研报的 {len(passages)} 段正文节选（尝试 {attempts} 份），不代表全部研报。")
+        by_report: dict[str, list[dict]] = {}
+        for id_, passage in passages.items():
+            by_report.setdefault(passage.report_id, []).append({
+                "id": id_, "period": passage.period, "year_inferred": passage.year_inferred, "text": passage.quote,
+            })
+        payload = [
+            {"org": excerpts[id_]["org"], "date": excerpts[id_]["date"], "passages": group}
+            for id_, group in by_report.items()
+        ]
         result = make_llm().chat([
             {"role": "system", "content": DIGEST_SYSTEM},
             {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
         ], None)
         if log:
             log(f"  正文归纳：{len(excerpts)} 份节选，token 用量 {result.usage}")
-        sections.extend(_render_findings(result.content, excerpts))
+        sections.extend(_render_findings(result.content, excerpts, passages, log=log))
 
     sections.extend([
         "## 数据来源与免责声明",
