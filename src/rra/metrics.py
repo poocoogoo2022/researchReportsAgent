@@ -27,6 +27,7 @@ class MetricValue:
     org: str
     value: float
     report_id: str
+    passage_id: str
 
 
 @dataclass(frozen=True)
@@ -40,7 +41,7 @@ class Divergence:
 def extract_values(passages: dict[str, Evidence], excerpts: dict[str, dict]) -> list[MetricValue]:
     """只取报告期明确（非推定）的节选，避免拿推定年份做数量对照。"""
     values = []
-    for passage in passages.values():
+    for passage_id, passage in passages.items():
         if not passage.period or passage.year_inferred:
             continue
         text = _CJK_GAP.sub("", passage.quote)
@@ -52,6 +53,7 @@ def extract_values(passages: dict[str, Evidence], excerpts: dict[str, dict]) -> 
                 org=org,
                 value=float(match["value"]),
                 report_id=passage.report_id,
+                passage_id=passage_id,
             ))
     return values
 
@@ -59,9 +61,9 @@ def extract_values(passages: dict[str, Evidence], excerpts: dict[str, dict]) -> 
 def divergences(passages: dict[str, Evidence], excerpts: dict[str, dict],
                 min_spread: float = 0.01) -> list[Divergence]:
     """同一报告期、同一指标名称下，按机构取唯一数值，返回相对差超过阈值的组。"""
-    grouped: dict[tuple[str, str], dict[str, set[tuple[float, str]]]] = defaultdict(lambda: defaultdict(set))
+    grouped: dict[tuple[str, str], dict[str, set[tuple[float, str, str]]]] = defaultdict(lambda: defaultdict(set))
     for value in extract_values(passages, excerpts):
-        grouped[(value.period, value.metric)][value.org].add((value.value, value.report_id))
+        grouped[(value.period, value.metric)][value.org].add((value.value, value.report_id, value.passage_id))
 
     result = []
     for (period, metric), orgs in grouped.items():
@@ -69,15 +71,16 @@ def divergences(passages: dict[str, Evidence], excerpts: dict[str, dict],
         unique = {org: next(iter(vals)) for org, vals in orgs.items() if len(vals) == 1}
         if len(unique) < 2:
             continue
-        low = min(value for value, _ in unique.values())
-        high = max(value for value, _ in unique.values())
+        low = min(value for value, _, _ in unique.values())
+        high = max(value for value, _, _ in unique.values())
         if low <= 0:
             continue
         spread = (high - low) / low
         if spread <= min_spread:
             continue
         values = tuple(sorted(
-            (MetricValue(period, metric, org, value, report_id) for org, (value, report_id) in unique.items()),
+            (MetricValue(period, metric, org, value, report_id, passage_id)
+             for org, (value, report_id, passage_id) in unique.items()),
             key=lambda item: item.value, reverse=True,
         ))
         result.append(Divergence(period, metric, values, spread))

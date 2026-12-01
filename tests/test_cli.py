@@ -117,7 +117,9 @@ def test_digest_renders_its_own_tables_and_resolves_citations(model_transport, d
         body = json.loads(request.content)
         calls.append(body)
         assert "tools" not in body
-        [excerpt] = json.loads(body["messages"][-1]["content"])
+        payload = json.loads(body["messages"][-1]["content"])
+        [excerpt] = payload["reports"]
+        assert payload["comparisons"] == []
         assert excerpt["org"] == "中邮证券"
         [passage] = excerpt["passages"]
         assert passage == {"id": "P001", "period": None, "year_inferred": False, "text": "研报正文节选：直销增长。"}
@@ -159,11 +161,20 @@ def test_digest_renders_program_metric_comparison(model_transport, digest_data, 
     }
     monkeypatch.setattr(ReportReader, "full_text", lambda self, url: texts[url])
 
+    seen = {}
+
     def handler(request):
+        seen.update(json.loads(json.loads(request.content)["messages"][-1]["content"]))
         return completion({"role": "assistant", "content": json.dumps({"themes": [], "differences": [], "risks": []})})
 
     with model_transport(handler):
         assert cli.main(["digest", "600519", "--days", "30", "--max-reads", "2"]) == 0
+    [comparison] = seen["comparisons"]
+    assert comparison["period"] == "2026Q3" and comparison["metric"] == "归母净利率"
+    assert comparison["values"] == [
+        {"org": "太平洋", "value": 49.55, "source": "P002"},
+        {"org": "中邮证券", "value": 48.7, "source": "P001"},
+    ]
     captured = capsys.readouterr()
     assert "| 2026Q3 | 归母净利率 | 太平洋 | 49.55% |" in captured.out
     assert "| 2026Q3 | 归母净利率 | 中邮证券 | 48.7% |" in captured.out

@@ -194,8 +194,8 @@ def build_digest(
         for report_id, excerpt in excerpts.items():
             if report_id not in used:
                 log(f"  无合格节选：{excerpt['org']}（{excerpt['date']}）正文未形成合格句子（过短、过长或无句末标点）")
+    groups = metrics.divergences(passages, excerpts) if passages else []
     if passages:
-        groups = metrics.divergences(passages, excerpts)
         sections.extend(_render_metric_comparison(groups, excerpts))
         if log:
             log(f"  正文数值：{len(groups)} 组同期间指标相对差超过 1%")
@@ -213,10 +213,20 @@ def build_digest(
             by_report.setdefault(passage.report_id, []).append({
                 "id": id_, "period": passage.period, "year_inferred": passage.year_inferred, "text": passage.quote,
             })
-        payload = [
-            {"org": excerpts[id_]["org"], "date": excerpts[id_]["date"], "passages": group}
-            for id_, group in by_report.items()
-        ]
+        payload = {
+            "reports": [
+                {"org": excerpts[id_]["org"], "date": excerpts[id_]["date"], "passages": group}
+                for id_, group in by_report.items()
+            ],
+            # 数值由程序提取，模型只做解释；source 指向对应节选编号。
+            "comparisons": [
+                {"period": group.period, "metric": group.metric, "values": [
+                    {"org": value.org, "value": value.value, "source": value.passage_id}
+                    for value in group.values
+                ]}
+                for group in groups
+            ],
+        }
         result = make_llm().chat([
             {"role": "system", "content": DIGEST_SYSTEM},
             {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
