@@ -10,7 +10,7 @@ from html import escape
 from typing import Any, Callable
 from urllib.parse import quote
 
-from . import analysis
+from . import analysis, metrics
 from .data import DataError, MarketData, normalize_code
 from .evidence import Evidence, index_passages, resolve_sources
 from .llm import LLMClient
@@ -130,6 +130,20 @@ def _render_findings(content: str | None, excerpts: dict[str, dict], passages: d
     return rendered
 
 
+def _render_metric_comparison(groups: list[metrics.Divergence], excerpts: dict[str, dict]) -> list[str]:
+    lines = ["## 正文数值对照（程序提取）"]
+    if not groups:
+        lines.append("本次未提取到同期间、同指标且相对差超过 1% 的数值。")
+        return lines
+    lines.append("按报告期与原文指标名称（含“归母”“汽车业务”等紧邻前缀）分组，仅列不同机构相对差超过 1% 的数值。程序不核验口径，数值差不一定代表观点分歧。")
+    rows = [(g.period, g.metric, value.org, f"{value.value:g}%") for g in groups for value in g.values]
+    lines.append(_table(["报告期", "指标", "机构", "数值"], rows))
+    report_ids = {value.report_id for group in groups for value in group.values}
+    links = " · ".join(_citation(excerpts[rid]) for rid in sorted(report_ids, key=lambda rid: excerpts[rid]["date"], reverse=True))
+    lines.append(f"来源：{links}")
+    return lines
+
+
 def build_digest(
     market: MarketData,
     reader: ReportReader,
@@ -180,6 +194,12 @@ def build_digest(
         for report_id, excerpt in excerpts.items():
             if report_id not in used:
                 log(f"  无合格节选：{excerpt['org']}（{excerpt['date']}）正文未形成合格句子（过短、过长或无句末标点）")
+    if passages:
+        groups = metrics.divergences(passages, excerpts)
+        sections.extend(_render_metric_comparison(groups, excerpts))
+        if log:
+            log(f"  正文数值：{len(groups)} 组同期间指标相对差超过 1%")
+
     sections.append("## 正文归纳（AI）")
     if max_reads == 0:
         sections.append("本次只生成统计，未读取研报正文。")
@@ -207,6 +227,6 @@ def build_digest(
 
     sections.extend([
         "## 数据来源与免责声明",
-        "统计由程序根据 akshare 的研报列表和前复权日线生成。正文归纳为 AI 对所引节选的整理。本文不构成投资建议。",
+        "统计由程序根据 akshare 的研报列表和前复权日线生成；正文数值对照由程序从已读节选提取。正文归纳为 AI 对所引节选的整理。本文不构成投资建议。",
     ])
     return "\n\n".join(sections)

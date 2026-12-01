@@ -146,9 +146,29 @@ def test_digest_renders_its_own_tables_and_resolves_citations(model_transport, d
     assert "| 买入 | 1 |" in out and "| 增持 | 1 |" in out
     assert "| 2026 | 2 | 66.95 |" in out
     assert "| 中邮证券 | 2026-11-19 | 1.75 | 缺数据 | 缺数据 |" in out
+    assert "## 正文数值对照（程序提取）" in out and "本次未提取到同期间" in out
     assert "- 直销增长。" in out
     assert "[中邮证券（2026-11-19）](https://pdf.dfcfw.com/pdf/H3_A_1.pdf?1.pdf)（报告期：未识别）：「研报正文节选：直销增长。」" in out
     assert "未读报告的结论" not in out and "无引用的结论" not in out and "example.test" not in out
+
+
+def test_digest_renders_program_metric_comparison(model_transport, digest_data, monkeypatch, capsys):
+    texts = {
+        "https://pdf.dfcfw.com/pdf/H3_A_1.pdf?1.pdf": "26Q3 归母净利率 48.7%，经营平稳。",
+        "https://pdf.dfcfw.com/pdf/H3_B_1.pdf?1.pdf": "26Q3 归母净利率约 49.55%，较上年同期基本持平。",
+    }
+    monkeypatch.setattr(ReportReader, "full_text", lambda self, url: texts[url])
+
+    def handler(request):
+        return completion({"role": "assistant", "content": json.dumps({"themes": [], "differences": [], "risks": []})})
+
+    with model_transport(handler):
+        assert cli.main(["digest", "600519", "--days", "30", "--max-reads", "2"]) == 0
+    captured = capsys.readouterr()
+    assert "| 2026Q3 | 归母净利率 | 太平洋 | 49.55% |" in captured.out
+    assert "| 2026Q3 | 归母净利率 | 中邮证券 | 48.7% |" in captured.out
+    assert "来源：[中邮证券（2026-11-19）](https://pdf.dfcfw.com/pdf/H3_A_1.pdf?1.pdf) · [太平洋（2026-11-13）](https://pdf.dfcfw.com/pdf/H3_B_1.pdf?1.pdf)" in captured.out
+    assert "正文数值：1 组同期间指标相对差超过 1%" in captured.err
 
 
 def test_digest_stats_only_without_key_or_prices(digest_data, monkeypatch, capsys):
