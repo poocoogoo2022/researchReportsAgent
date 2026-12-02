@@ -36,7 +36,7 @@ rra ask 600519 "各家对直销渠道占比的判断有什么不同？"
 
 `--max-reads` 控制正文读取上限（默认 6，prompt 约 3–9k tokens；延长 `--days` 不会自动多读）；`ask --max-steps` 控制问答的工具调用轮数（默认 12）。`digest` 使用固定流程，不再需要 `--max-steps`。
 
-示例：[研报清单与统计](examples/reports-600519.txt) · [贵州茅台研报解读（真实 DeepSeek 输出的校订节选）](examples/digest-600519.md)。
+示例：[研报清单与统计](examples/reports-600519.txt) · [贵州茅台研报解读（真实 DeepSeek 输出的校订节选）](examples/digest-600519.md)。两个示例是 2026-11-23、30 天窗口的快照，正文段落经人工校订；实际运行结果以当天数据为准。
 
 ## 架构
 
@@ -47,7 +47,8 @@ CLI
 │                          └─ 有可读正文时，一次模型调用，不开放工具
 └─ ask     → agent.py + tools.py ↔ LLM → 自由问答
 
-共享模块：data.py（akshare）、analysis.py（纯计算）、pdf.py（正文抽取）、cache.py（文件缓存）
+共享模块：data.py（akshare）、analysis.py（纯计算）、pdf.py（正文抽取）、cache.py（文件缓存）、
+evidence.py（报告期与引文校验）、metrics.py（同期间指标对照）
 ```
 
 设计要点：
