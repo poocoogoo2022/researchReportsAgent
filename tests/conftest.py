@@ -47,6 +47,9 @@ class FakeAk:
     def stock_zh_a_hist_em(self, symbol, period, start_date, end_date, adjust):
         return pd.DataFrame({"日期": ["2026-11-19", "2026-11-20"], "收盘": [1460.21, 1485.75], "涨跌幅": [1.22, 1.75]})
 
+    def stock_zh_a_hist_tx(self, symbol, start_date, end_date, adjust):
+        return pd.DataFrame({"date": ["2026-11-19", "2026-11-20"], "close": [1460.21, 1485.75]})
+
 
 @pytest.fixture
 def fake_ak():

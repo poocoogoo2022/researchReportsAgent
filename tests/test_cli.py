@@ -91,9 +91,10 @@ def test_industry_runs_without_api_key(fake_ak, monkeypatch, capsys):
             return cls(2026, 11, 23)
 
     monkeypatch.setattr(cli, "date", FixedDate)
-    assert cli.main(["industry", "600519", "--days", "30", "--peers", "600519,000858"]) == 0
+    assert cli.main(["industry", "600519", "--days", "30", "--peers", "600519,000858", "--prices"]) == 0
     out = capsys.readouterr().out
     assert "# 指定股票 研报覆盖对比 — 2026-11-23" in out
+    assert "| 1 日 | 5 日 |" in out and "| 2026-11-19 | 1.75 | 缺数据 |" in out
     assert "| 600519 | 贵州茅台 | 2 | 2 |" in out
     assert "| 000858 | - | 0 | — |" in out
 
@@ -242,7 +243,7 @@ def test_digest_stats_only_without_key_or_prices(digest_data, monkeypatch, capsy
     monkeypatch.delenv("RRA_API_KEY", raising=False)
     monkeypatch.setattr(cli, "load_dotenv", lambda: None)
 
-    def no_prices(*args):
+    def no_prices(*args, **kwargs):
         raise DataError("行情限流")
 
     def unexpected_call(*args, **kwargs):

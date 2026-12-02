@@ -128,11 +128,12 @@ class MarketData:
         until = today.isoformat()
         return [r for r in self.all_reports(code) if since <= r["date"] <= until]
 
-    def price_history_for_reports(self, code: str, reports: list[dict[str, Any]], today: date) -> list[dict[str, Any]]:
+    def price_history_for_reports(self, code: str, reports: list[dict[str, Any]], today: date,
+                                  source: str = "auto") -> list[dict[str, Any]]:
         if not reports:
             return []
         start = date.fromisoformat(min(r["date"] for r in reports)) - timedelta(days=10)
-        return self.price_history(code, start, today)
+        return self.price_history(code, start, today, source=source)
 
     def find_report(self, code: str, report_id: str) -> dict[str, Any]:
         for r in self.all_reports(code):
@@ -198,7 +199,9 @@ class MarketData:
                 chosen.append(c)
         return name, chosen
 
-    def price_history(self, code: str, start: date, end: date | None = None) -> list[dict[str, Any]]:
+    def price_history(self, code: str, start: date, end: date | None = None,
+                      source: str = "auto") -> list[dict[str, Any]]:
+        """source="tx" 直接走腾讯日线，避免在东财限流期间再触发行情请求。"""
         code = normalize_code(code)
         end = end or date.today()
         s, e = start.strftime("%Y%m%d"), end.strftime("%Y%m%d")
@@ -221,6 +224,8 @@ class MarketData:
             return rows
 
         def fetch() -> list[dict[str, Any]]:
+            if source == "tx":
+                return _retry(from_tx, f"获取 {code} 行情（腾讯日线）")
             # 东财行情容易限流，失败后改用腾讯日线，不在东财上重试以免延长限流
             try:
                 return from_em()

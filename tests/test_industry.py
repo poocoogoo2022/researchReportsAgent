@@ -87,6 +87,13 @@ def test_build_industry_marks_stocks_without_reports():
     assert "覆盖密度：1/2 只股票在窗口内有研报" in text
 
 
+def test_build_industry_with_prices_uses_latest_report():
+    text = build_industry(make_market(), "600519", 30, TODAY, peers=["600519"], prices=True)
+    assert "| 1 日 | 5 日 |" in text
+    assert "| 2026-11-19 | 1.75 | 缺数据 |" in text
+    assert "腾讯前复权日线" in text
+
+
 def test_build_industry_by_board_uses_market_peers():
     text = build_industry(make_market(), "600519", 30, TODAY, limit=2)
     assert "# 白酒 研报覆盖对比 — 2026-11-23" in text
