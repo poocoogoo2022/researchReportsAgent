@@ -104,6 +104,23 @@ def test_industry_peers_are_normalized_and_deduplicated():
     assert args.peers == ["600519", "000858"]
 
 
+def test_industry_saves_output_file(fake_ak, monkeypatch, tmp_path, capsys):
+    market = MarketData(NullCache(), ak=fake_ak)
+    monkeypatch.setattr(cli, "MarketData", lambda cache: market)
+    monkeypatch.setattr(cli, "load_dotenv", lambda: None)
+
+    class FixedDate(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 11, 23)
+
+    monkeypatch.setattr(cli, "date", FixedDate)
+    output = tmp_path / "industry.md"
+    assert cli.main(["industry", "600519", "--days", "30", "--peers", "600519", "-o", str(output)]) == 0
+    assert output.read_text(encoding="utf-8").startswith("# 指定股票 研报覆盖对比")
+    assert "已保存到" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize("flag, value", [("--peers", "abc"), ("--peers", "600519,abc"),
                                          ("--limit", "0"), ("--limit", "51")])
 def test_industry_rejects_invalid_arguments(flag, value, capsys):

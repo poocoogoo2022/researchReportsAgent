@@ -63,7 +63,7 @@ def build_parser() -> argparse.ArgumentParser:
     ind.add_argument("--limit", type=_int_range(1, 50), default=10, help="按成交额取的成分股数量")
     ind.add_argument("--peers", type=_codes, help="逗号分隔的 6 位代码；指定后不再解析行业")
     ind.add_argument("--industry", help="行业板块名；自动匹配失败时使用")
-    ind.add_argument("--prices", action="store_true", help="附带最新研报后 1/5 日涨跌幅（腾讯日线）")
+    ind.add_argument("--prices", action="store_true", help="附带最新研报后 1/5 日涨跌幅（腾讯日线，逐只请求）")
     ind.add_argument("-o", "--output", type=Path, help="保存 Markdown 的路径")
     for sp in (d, a):
         sp.add_argument("--max-reads", type=_int_range(0, 20), default=6, help="正文读取上限（0–20）；0 不读取正文")

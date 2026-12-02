@@ -121,6 +121,41 @@ def test_build_industry_with_prices_uses_latest_report():
     assert "腾讯前复权日线" in text
 
 
+def test_one_stock_failure_does_not_abort_comparison():
+    class Flaky(FakeAk):
+        def stock_research_report_em(self, symbol):
+            if symbol == "000858":
+                raise DataError("行情接口限流")
+            return super().stock_research_report_em(symbol)
+
+    market = MarketData(NullCache(), ak=Flaky(SAMPLE_ROWS + WULIANGYE))
+    text = build_industry(market, "600519", 30, TODAY, peers=["600519", "000858"])
+    assert "| 600519 | 贵州茅台 | 2 |" in text
+    assert "| 000858 | - | — | — | — | — | — |" in text
+    assert "获取失败：000858" in text
+    assert "覆盖密度：1/2" in text
+
+
+def test_price_failure_degrades_to_missing_data():
+    market = make_market()
+
+    def boom(*args, **kwargs):
+        raise ValueError("缓存损坏")
+
+    market.price_history_for_reports = boom
+    text = build_industry(market, "600519", 30, TODAY, peers=["600519"], prices=True)
+    assert "| 缺数据 | 缺数据 |" in text
+
+
+@pytest.mark.parametrize("prices", [False, True])
+def test_table_header_width_matches_rows(prices):
+    text = build_industry(make_market(), "600519", 30, TODAY, peers=["600519", "000858"], prices=prices)
+    lines = [ln for ln in text.splitlines() if ln.startswith("|")]
+    headers = lines[0].strip("|").split("|")
+    for row in lines[2:]:
+        assert len(row.strip("|").split("|")) == len(headers)
+
+
 def test_build_industry_by_board_uses_market_peers():
     text = build_industry(make_market(), "600519", 30, TODAY, limit=2)
     assert "# 白酒 研报覆盖对比 — 2026-11-23" in text

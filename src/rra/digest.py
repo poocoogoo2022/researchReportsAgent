@@ -6,7 +6,6 @@ import json
 import re
 from collections import Counter
 from datetime import date
-from html import escape
 from typing import Any, Callable
 from urllib.parse import quote
 
@@ -14,20 +13,11 @@ from . import analysis, metrics
 from .data import DataError, MarketData, normalize_code
 from .evidence import Evidence, index_passages, resolve_sources
 from .llm import LLMClient
+from .markdown import inline as _inline, table as _table
 from .pdf import ReportReader
 from .prompts import DIGEST_SYSTEM
 
 _SECTIONS = {"themes": "核心逻辑", "differences": "分歧点", "risks": "风险提示"}
-
-
-def _inline(value: Any) -> str:
-    text = escape(" ".join(str(value).split()), quote=False)
-    return re.sub(r"([\\`*_\[\]|~])", r"\\\1", text)
-
-
-def _table(headers, rows) -> str:
-    return "\n".join("| " + " | ".join(_inline(v) for v in row) + " |"
-                     for row in (headers, ["---"] * len(headers), *rows))
 
 
 def _citation(report: dict) -> str:

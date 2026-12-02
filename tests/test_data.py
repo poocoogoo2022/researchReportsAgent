@@ -92,6 +92,24 @@ def test_price_fallback_to_tencent(fake_ak):
     ]
 
 
+def test_price_tx_source_skips_eastmoney(fake_ak):
+    import pandas as pd
+
+    em_called = []
+
+    def em(**kw):
+        em_called.append(True)
+        return pd.DataFrame({"日期": ["2026-11-20"], "收盘": [100.0], "涨跌幅": [1.0]})
+
+    fake_ak.stock_zh_a_hist_em = em
+    fake_ak.stock_zh_a_hist_tx = lambda symbol, start_date, end_date, adjust: pd.DataFrame(
+        {"date": ["2026-11-20"], "close": [110.0]})
+    prices = MarketData(NullCache(), ak=fake_ak).price_history(
+        "600519", date(2026, 11, 1), date(2026, 11, 22), source="tx")
+    assert em_called == []
+    assert prices == [{"date": "2026-11-20", "close": 110.0, "pct_chg": None}]
+
+
 def test_exchange_prefix():
     from rra.data import exchange_prefix
 

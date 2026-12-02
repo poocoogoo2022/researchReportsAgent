@@ -2,31 +2,21 @@
 
 from __future__ import annotations
 
-import re
 from collections import Counter
-from html import escape
 from typing import Any
 
 from . import analysis
 from .data import DataError, MarketData, normalize_code
-
-
-def _inline(value: Any) -> str:
-    text = escape(" ".join(str(value).split()), quote=False)
-    return re.sub(r"([\\`*_\[\]|~])", r"\\\1", text)
-
-
-def _table(headers, rows) -> str:
-    return "\n".join("| " + " | ".join(_inline(v) for v in row) + " |"
-                     for row in (headers, ["---"] * len(headers), *rows))
+from .markdown import inline as _inline, table as _table
 
 
 def _eps_text(consensus: dict[str, dict[str, Any]]) -> str:
-    for year in sorted(consensus):
-        fy = consensus[year]
-        cv = fy.get("cv")
-        return f"{year} {fy['mean']:.2f}" + (f"（CV {cv:.3f}）" if cv is not None else "")
-    return "—"
+    if not consensus:
+        return "—"
+    year = min(consensus)
+    fy = consensus[year]
+    cv = fy.get("cv")
+    return f"{year} {fy['mean']:.2f}" + (f"（CV {cv:.3f}）" if cv is not None else "")
 
 
 def _rating_text(counter: Counter) -> str:
@@ -34,7 +24,7 @@ def _rating_text(counter: Counter) -> str:
     return " / ".join(f"{k} {v}" for k, v in sorted(counter.items(), key=lambda kv: order.get(kv[0], 99)))
 
 
-def _notes(covered: int, total: int, totals: Counter, prices: bool) -> list[str]:
+def _notes(covered: int, total: int, totals: Counter, prices: bool, failed: list[str]) -> list[str]:
     notes = [
         "## 说明",
         f"- 覆盖密度：{covered}/{total} 只股票在窗口内有研报；无研报不等于零覆盖。",
@@ -42,6 +32,8 @@ def _notes(covered: int, total: int, totals: Counter, prices: bool) -> list[str]
         "- 评级按东财口径；EPS 为各机构窗口内最新一份的均值，FY1 指最早有预测的年份；"
         "不同公司 EPS 不可加总，未计算行业均值。",
     ]
+    if failed:
+        notes.append(f"- 获取失败：{'、'.join(failed)}（接口错误，本次未纳入统计）。")
     if prices:
         notes.append("- 1/5 日涨跌幅按最新一份研报发布日后的交易日计算，使用腾讯前复权日线；"
                      "不足 N 个交易日显示缺数据。")
@@ -54,7 +46,7 @@ def _returns(market: MarketData, code: str, reports: list[dict[str, Any]], today
     try:
         prices = market.price_history_for_reports(code, [latest], today, source="tx")
         row = analysis.post_report_performance([latest], prices)[0]
-    except DataError:
+    except Exception:  # 行情失败只影响这一列，不中断整份对比
         return "缺数据", "缺数据"
     return tuple("缺数据" if row[key] is None else f"{row[key]:.2f}" for key in ("ret_1d", "ret_5d"))
 
@@ -78,9 +70,16 @@ def build_industry(
         title = board_name
         selection = f"样本为{board_name}按成交额取前 {len(targets)} 只，包含目标股票 {normalize_code(code)}。"
 
-    rows, totals, covered = [], Counter(), 0
+    rows, totals, covered, failed = [], Counter(), 0, []
     for target in targets:
-        reports = market.list_reports(target["code"], days, today=today)
+        try:
+            reports = market.list_reports(target["code"], days, today=today)
+        except DataError:
+            # 单只股票的接口失败不影响其他行。
+            failed.append(target["code"])
+            rows.append((target["code"], target.get("name") or "-", "—", "—", "—", "—", "—",
+                         *(["—", "—"] if prices else [])))
+            continue
         name = target.get("name") or (reports[0]["name"] if reports else "")
         if not reports:
             rows.append((target["code"], name or "-", 0, "—", "—", "—", "—", *(["—", "—"] if prices else [])))
@@ -99,9 +98,9 @@ def build_industry(
         f"# {_inline(title)} 研报覆盖对比 — {today}",
         f"回看窗口：截至 {today}，最近 {days} 天（按 akshare 研报列表日期）。{selection}",
         "## 覆盖概况",
-        _table(["股票", "研报数", "覆盖机构", "评级分布", "FY1 EPS 均值", "最新研报"]
+        _table(["股票", "简称", "研报数", "覆盖机构", "评级分布", "FY1 EPS 均值", "最新研报"]
                + (["1 日", "5 日"] if prices else []), rows),
-        "\n".join(_notes(covered, len(targets), totals, prices)),
+        "\n".join(_notes(covered, len(targets), totals, prices, failed)),
         "## 数据来源与免责声明",
         "统计由程序根据 akshare 的研报列表生成。本文不构成投资建议。",
     ])
