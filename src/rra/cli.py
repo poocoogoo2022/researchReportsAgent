@@ -132,8 +132,8 @@ def cmd_agent(args, cfg: Config, toolkit: Toolkit) -> int:
                 f"{len(check['invalid'])} 个无法定位：{', '.join(check['invalid'][:3])}")
             message = f"  引文校验：{check['citations']} 处编号引用（{check['unique']} 个），{detail}"
         if check["quotes"]:
-            message += (f"；{check['quotes']} 处引号内容中 {check['unmatched_quotes']} 处未在对应节选找到"
-                        if check["unmatched_quotes"] else f"；{check['quotes']} 处引号内容均可对应")
+            message += (f"；引号 {check['quotes']} 处，可逐字核对 {check['quotes_checked']} 处，"
+                        f"{check['unmatched_quotes']} 处未找到")
         print(message, file=sys.stderr)
     if getattr(args, "output", None):
         args.output.parent.mkdir(parents=True, exist_ok=True)

@@ -52,6 +52,7 @@ def _brief(r: dict[str, Any]) -> dict[str, Any]:
 
 _CITATION = re.compile(r"[\[【（(]\s*(P\d{3,4})\s*[\]】）)]")
 _QUOTE = re.compile(r"“([^”]{8,})”")
+_QUOTE_SPLIT = re.compile(r"…+|\.{3,}|/")
 _SPACE = re.compile(r"\s+")
 
 
@@ -102,7 +103,7 @@ class Toolkit:
         引号比对只去空白后做逐字包含，不判断语义；同一行有多个编号时任一命中即可。
         """
         cited = _CITATION.findall(answer)
-        quotes = unmatched = 0
+        quotes = checked = unmatched = 0
         for line in answer.splitlines():
             ids = [pid for pid in _CITATION.findall(line) if pid in self.passages]
             if not ids:
@@ -110,7 +111,12 @@ class Toolkit:
             texts = [_squash(self.passages[pid].quote) for pid in ids]
             for quote in _QUOTE.findall(line):
                 quotes += 1
-                if not any(_squash(quote) in text for text in texts):
+                # 省略号拼接和“A/B”式的术语标签不是连续原文，只核对 6 字以上的片段。
+                parts = [p for p in _QUOTE_SPLIT.split(quote) if len(_squash(p)) >= 6]
+                if not parts:
+                    continue
+                checked += 1
+                if not all(any(_squash(p) in text for text in texts) for p in parts):
                     unmatched += 1
         return {
             "citations": len(cited),
@@ -118,6 +124,7 @@ class Toolkit:
             "invalid": sorted({pid for pid in cited if pid not in self.passages}),
             "available": len(self.passages),
             "quotes": quotes,
+            "quotes_checked": checked,
             "unmatched_quotes": unmatched,
         }
 

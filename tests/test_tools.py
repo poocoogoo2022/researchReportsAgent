@@ -44,7 +44,7 @@ def test_citation_check_finds_unassigned_ids(fake_ak):
     tk.call("read_report", {"code": "600519", "report_id": "H3_A_1"})
     check = tk.citation_check("结论一 [P001]，结论二（P001），结论三 [P099]。")
     assert check == {"citations": 3, "unique": 2, "invalid": ["P099"], "available": 1,
-                     "quotes": 0, "unmatched_quotes": 0}
+                     "quotes": 0, "quotes_checked": 0, "unmatched_quotes": 0}
 
 
 def test_read_limit(fake_ak):
@@ -67,7 +67,10 @@ def test_citation_check_compares_quoted_text(fake_ak):
     tk.call("read_report", {"code": "600519", "report_id": "H3_A_1"})
     answer = "原文“正文内容：直销占比提升” [P001]，另一处“编造的内容在这里” [P001]。"
     check = tk.citation_check(answer)
-    assert (check["quotes"], check["unmatched_quotes"]) == (2, 1)
+    assert (check["quotes"], check["quotes_checked"], check["unmatched_quotes"]) == (2, 2, 1)
+    # 省略号拼接与术语标签没有连续原文，不计入可核对数。
+    abbreviated = tk.citation_check("“税金…费用率下行” [P001]，“直销占比/市场份额” [P001]。")
+    assert (abbreviated["quotes"], abbreviated["quotes_checked"], abbreviated["unmatched_quotes"]) == (2, 0, 0)
 
 
 def test_performance_and_consensus(fake_ak):
