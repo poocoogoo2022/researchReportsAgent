@@ -79,6 +79,39 @@ def digest_data(fake_ak, monkeypatch):
     return market
 
 
+def test_industry_runs_without_api_key(fake_ak, monkeypatch, capsys):
+    market = MarketData(NullCache(), ak=fake_ak)
+    monkeypatch.setattr(cli, "MarketData", lambda cache: market)
+    monkeypatch.setattr(cli, "load_dotenv", lambda: None)
+    monkeypatch.delenv("RRA_API_KEY", raising=False)
+
+    class FixedDate(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 11, 23)
+
+    monkeypatch.setattr(cli, "date", FixedDate)
+    assert cli.main(["industry", "600519", "--days", "30", "--peers", "600519,000858"]) == 0
+    out = capsys.readouterr().out
+    assert "# 指定股票 研报覆盖对比 — 2026-11-23" in out
+    assert "| 600519 | 贵州茅台 | 2 | 2 |" in out
+    assert "| 000858 | - | 0 | — |" in out
+
+
+def test_industry_peers_are_normalized_and_deduplicated():
+    args = cli.build_parser().parse_args(["industry", "600519", "--peers", "sh600519,600519,000858"])
+    assert args.peers == ["600519", "000858"]
+
+
+@pytest.mark.parametrize("flag, value", [("--peers", "abc"), ("--peers", "600519,abc"),
+                                         ("--limit", "0"), ("--limit", "51")])
+def test_industry_rejects_invalid_arguments(flag, value, capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.build_parser().parse_args(["industry", "600519", flag, value])
+    assert exc.value.code == 2
+    assert flag in capsys.readouterr().err
+
+
 def test_ask_still_executes_model_tools(model_transport, digest_data, capsys):
     calls = []
     question = "最近机构怎样看盈利？"

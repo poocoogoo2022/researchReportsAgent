@@ -10,7 +10,8 @@ from pathlib import Path
 from . import analysis
 from .cache import FileCache
 from .config import Config, load_dotenv
-from .data import DataError, MarketData
+from .data import DataError, MarketData, normalize_code
+from .industry import build_industry
 from .pdf import ReportReader
 from .tools import Toolkit
 
@@ -23,6 +24,17 @@ def _int_range(minimum: int, maximum: int):
         return value
 
     return parse
+
+
+def _codes(raw: str) -> list[str]:
+    parts = [p.strip() for p in raw.split(",") if p.strip()]
+    if not 1 <= len(parts) <= 50:
+        raise argparse.ArgumentTypeError("--peers 需要 1–50 个 6 位代码，逗号分隔")
+    try:
+        codes = [normalize_code(p) for p in parts]
+    except DataError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+    return list(dict.fromkeys(codes))
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -44,6 +56,14 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--days", type=_int_range(1, 730), default=90)
 
     a.add_argument("--max-steps", type=int, default=12, help="问答的工具调用轮数上限")
+
+    ind = sub.add_parser("industry", help="同行业多股研报覆盖对比（不调用 LLM）")
+    ind.add_argument("code")
+    ind.add_argument("--days", type=_int_range(1, 730), default=30)
+    ind.add_argument("--limit", type=_int_range(1, 50), default=10, help="按成交额取的成分股数量")
+    ind.add_argument("--peers", type=_codes, help="逗号分隔的 6 位代码；指定后不再解析行业")
+    ind.add_argument("--industry", help="行业板块名；自动匹配失败时使用")
+    ind.add_argument("-o", "--output", type=Path, help="保存 Markdown 的路径")
     for sp in (d, a):
         sp.add_argument("--max-reads", type=_int_range(0, 20), default=6, help="正文读取上限（0–20）；0 不读取正文")
         sp.add_argument("-q", "--quiet", action="store_true", help="不打印执行过程")
@@ -75,6 +95,16 @@ def cmd_reports(market: MarketData, code: str, days: int) -> None:
         print(f"  {year}: 均值 {c['mean']:.2f}  中位 {c['median']:.2f}  "
               f"最高 {c['max']['eps']:.2f}({c['max']['org']})  最低 {c['min']['eps']:.2f}({c['min']['org']})  "
               f"n={c['n']}  CV={_fmt(c['cv'], 3)}")
+
+
+def cmd_industry(market: MarketData, args) -> int:
+    text = build_industry(market, args.code, args.days, date.today(), args.limit, args.peers, args.industry)
+    if args.output:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(text + "\n", encoding="utf-8")
+        print(f"已保存到 {args.output}", file=sys.stderr)
+    print(text)
+    return 0
 
 
 def cmd_agent(args, cfg: Config, toolkit: Toolkit) -> int:
@@ -153,6 +183,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "reports":
             cmd_reports(market, args.code, args.days)
             return 0
+        if args.command == "industry":
+            return cmd_industry(market, args)
         toolkit = Toolkit(market, ReportReader(cache), today=date.today(), max_reads=args.max_reads)
         return cmd_agent(args, cfg, toolkit)
     except DataError as e:

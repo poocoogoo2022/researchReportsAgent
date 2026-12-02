@@ -13,6 +13,9 @@ from .cache import FileCache
 REPORTS_TTL = 6 * 3600
 PRICES_TTL = 3600
 INFO_TTL = 3600
+INDUSTRY_TTL = 24 * 3600
+
+_BOARD_SUFFIX = re.compile(r"(?:Ⅱ|Ⅲ|II|III)$")
 
 _FORECAST_COL = re.compile(r"^(\d{4})-盈利预测-(收益|市盈率)$")
 
@@ -26,6 +29,11 @@ def normalize_code(code: str) -> str:
     if not m:
         raise DataError(f"无效的 A 股代码：{code!r}，应为 6 位数字，如 600519")
     return m.group(1)
+
+
+def board_key(name: str) -> str:
+    """申万行业名“白酒Ⅱ”去掉罗马数字后缀，便于匹配东财板块“白酒”。"""
+    return _BOARD_SUFFIX.sub("", str(name).strip())
 
 
 def exchange_prefix(code: str) -> str:
@@ -149,6 +157,46 @@ class MarketData:
             }
 
         return self.cache.get_json("info", code, INFO_TTL, fetch)
+
+    def industry_boards(self) -> list[dict[str, Any]]:
+        def fetch() -> list[dict[str, Any]]:
+            df = _retry(lambda: self.ak.stock_board_industry_name_em(), "获取行业板块列表")
+            return [{"name": str(r.get("板块名称", "")), "code": str(r.get("板块代码", ""))}
+                    for r in df.to_dict("records")]
+
+        return self.cache.get_json("boards", "em", INDUSTRY_TTL, fetch)
+
+    def industry_constituents(self, board: str) -> list[dict[str, Any]]:
+        def fetch() -> list[dict[str, Any]]:
+            df = _retry(lambda: self.ak.stock_board_industry_cons_em(symbol=board), f"获取 {board} 成分股")
+            return [{"code": str(r.get("代码", "")), "name": str(r.get("名称", "")),
+                     "amount": _num(r.get("成交额"))} for r in df.to_dict("records")]
+
+        return self.cache.get_json("constituents", board, INDUSTRY_TTL, fetch)
+
+    def peers(self, code: str, limit: int = 10, board: str | None = None) -> tuple[str, list[dict[str, Any]]]:
+        """按个股行业找同板块股票，按成交额降序取前 limit 只；目标股票总在第一位。"""
+        code = normalize_code(code)
+        target = board or self.stock_info(code)["industry"]
+        want = board_key(target)
+        if not want:
+            raise DataError("无法从个股信息识别行业，请用 --industry 指定板块名或 --peers 指定股票")
+        boards = self.industry_boards()
+        matched = [b for b in boards if board_key(b["name"]) == want]
+        if not matched:
+            matched = [b for b in boards if want and want in board_key(b["name"])]
+        if not matched:
+            raise DataError(f"找不到与“{target}”匹配的行业板块，可用 --peers 指定股票")
+        name = matched[0]["name"]
+        constituents = [c for c in self.industry_constituents(name) if c["code"]]
+        constituents.sort(key=lambda c: c["amount"] or 0, reverse=True)
+        chosen = [{"code": code, "name": self.stock_info(code)["name"]}]
+        for c in constituents:
+            if len(chosen) >= limit:
+                break
+            if c["code"] != code:
+                chosen.append(c)
+        return name, chosen
 
     def price_history(self, code: str, start: date, end: date | None = None) -> list[dict[str, Any]]:
         code = normalize_code(code)

@@ -4,9 +4,10 @@ import pandas as pd
 import pytest
 
 
-def report_row(date, org, rating, eps26, eps27=None, title="点评", pdf="H3_AP1"):
+def report_row(date, org, rating, eps26, eps27=None, title="点评", pdf="H3_AP1",
+               code="600519", name="贵州茅台"):
     return {
-        "序号": 1, "股票代码": "600519", "股票简称": "贵州茅台", "报告名称": title,
+        "序号": 1, "股票代码": code, "股票简称": name, "报告名称": title,
         "东财评级": rating, "机构": org, "近一月个股研报数": 3,
         "2026-盈利预测-收益": eps26, "2026-盈利预测-市盈率": 20.0,
         "2027-盈利预测-收益": eps27, "2027-盈利预测-市盈率": 18.0,
@@ -30,7 +31,15 @@ class FakeAk:
 
     def stock_research_report_em(self, symbol):
         self.calls += 1
-        return pd.DataFrame(self.rows)
+        return pd.DataFrame([r for r in self.rows if str(r["股票代码"]) == symbol])
+
+    def stock_board_industry_name_em(self):
+        return pd.DataFrame([{"板块名称": "白酒", "板块代码": "BK0477"},
+                             {"板块名称": "银行", "板块代码": "BK0475"}])
+
+    def stock_board_industry_cons_em(self, symbol):
+        return pd.DataFrame([{"代码": "600519", "名称": "贵州茅台", "成交额": 5e9},
+                             {"代码": "000858", "名称": "五粮液", "成交额": 3e9}])
 
     def stock_individual_info_em(self, symbol):
         return pd.DataFrame({"item": ["最新", "股票简称", "总市值", "行业"], "value": [1441.9, "贵州茅台", 1.8e12, "白酒Ⅱ"]})
