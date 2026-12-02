@@ -1,0 +1,6 @@
+  正文数值：1 组同期间指标相对差超过 1%
+  正文归纳：6 份节选，token 用量 {'prompt_tokens': 9236, 'completion_tokens': 397}
+  引文校验 · 核心逻辑：保留 4/4
+  引文校验 · 分歧点：保留 1/1
+  引文校验 · 风险提示：保留 4/4
+已保存到 reports/regression/digest.md

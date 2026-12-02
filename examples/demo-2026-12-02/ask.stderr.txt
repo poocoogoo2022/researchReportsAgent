@@ -1,0 +1,7 @@
+  → list_reports({"code": "600519", "days": 60})  0.0s  2816 字
+  → get_eps_consensus({"code": "600519", "days": 60})  0.0s  423 字
+  → read_report({"code": "600519", "report_id": "H3_AP202611101831583829_1", "max_chars": 6000})  0.0s  2978 字
+  → read_report({"code": "600519", "report_id": "H3_AP202611041831416424_1", "max_chars": 6000})  0.0s  2343 字
+  → read_report({"code": "600519", "report_id": "H3_AP202611131831700667_1", "max_chars": 6000})  0.0s  4896 字
+  工具调用 5 次，token 用量 {'prompt_tokens': 13236, 'completion_tokens': 1744}
+  引文校验：24 处编号引用（21 个），全部可定位；引号 3 处，可逐字核对 3 处，0 处未找到
