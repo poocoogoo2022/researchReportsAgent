@@ -9,7 +9,7 @@ from rra.tools import TOOL_SCHEMAS, Toolkit
 
 def make_toolkit(fake_ak, max_reads=6):
     reader = ReportReader(NullCache(), downloader=lambda u: b"")
-    reader.full_text = lambda url: f"正文 {url}"
+    reader.full_text = lambda url: "正文内容：直销占比提升，渠道结构优化。"
     return Toolkit(MarketData(NullCache(), ak=fake_ak), reader, today=date(2026, 11, 23), max_reads=max_reads)
 
 
@@ -25,7 +25,25 @@ def test_list_and_read(fake_ak):
     assert [r["report_id"] for r in reports] == ["H3_A_1", "H3_B_1"]
     got = json.loads(tk.call("read_report", {"code": "600519", "report_id": "H3_A_1"}))
     assert got["pdf_url"] == "https://pdf.dfcfw.com/pdf/H3_A_1.pdf?1.pdf"
-    assert got["text"] == f"正文 {got['pdf_url']}"
+    assert got["passages"] == [{"id": "P001", "period": None, "text": "正文内容：直销占比提升，渠道结构优化。"}]
+
+
+def test_passage_ids_continue_across_reports_and_repeat_reads(fake_ak):
+    tk = make_toolkit(fake_ak)
+    first = json.loads(tk.call("read_report", {"code": "600519", "report_id": "H3_A_1"}))
+    second = json.loads(tk.call("read_report", {"code": "600519", "report_id": "H3_B_1"}))
+    again = json.loads(tk.call("read_report", {"code": "600519", "report_id": "H3_A_1"}))
+    assert [p["id"] for p in first["passages"]] == ["P001"]
+    assert [p["id"] for p in second["passages"]] == ["P002"]
+    assert again["passages"] == first["passages"] and "编号与首次读取相同" in again["note"]
+    assert tk.reads == 2
+
+
+def test_citation_check_finds_unassigned_ids(fake_ak):
+    tk = make_toolkit(fake_ak)
+    tk.call("read_report", {"code": "600519", "report_id": "H3_A_1"})
+    check = tk.citation_check("结论一 [P001]，结论二（P001），结论三 [P099]。")
+    assert check == {"citations": 3, "unique": 2, "invalid": ["P099"], "available": 1}
 
 
 def test_read_limit(fake_ak):

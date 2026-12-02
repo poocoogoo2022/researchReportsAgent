@@ -110,6 +110,29 @@ def test_ask_still_executes_model_tools(model_transport, digest_data, capsys):
     assert not captured.err
 
 
+def test_ask_reports_citation_check(model_transport, digest_data, capsys):
+    calls = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        calls.append(body)
+        if len(calls) == 1:
+            return completion({"role": "assistant", "tool_calls": [{
+                "id": "call_1", "type": "function", "function": {
+                    "name": "read_report", "arguments": '{"code":"600519","report_id":"H3_A_1"}',
+                },
+            }]})
+        message = body["messages"][-1]
+        assert message["role"] == "tool" and "P001" in message["content"]
+        return completion({"role": "assistant", "content": "结论 [P001]，另一处 [P999]。"})
+
+    with model_transport(handler):
+        assert cli.main(["ask", "600519", "问题", "--days", "30"]) == 0
+    captured = capsys.readouterr()
+    assert "结论 [P001]，另一处 [P999]。" in captured.out
+    assert "引文校验：2 处编号引用（2 个），1 个无法定位：P999" in captured.err
+
+
 def test_digest_renders_its_own_tables_and_resolves_citations(model_transport, digest_data, tmp_path, capsys):
     calls = []
 

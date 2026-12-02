@@ -31,7 +31,8 @@ def test_agent_runs_tools_then_answers(fake_ak):
     last = llm.received[-1]
     assert [m["role"] for m in last] == ["system", "user", "assistant", "tool", "assistant", "tool", "tool"]
     tool_msgs = {m["tool_call_id"]: m["content"] for m in last if m["role"] == "tool"}
-    assert "直销占比提升" in json.loads(tool_msgs["c2"])["text"]
+    passages = json.loads(tool_msgs["c2"])["passages"]
+    assert passages[0]["id"] == "P001" and "直销占比提升" in passages[0]["text"]
     assert json.loads(tool_msgs["c3"])["2026"]["n"] == 2
 
 

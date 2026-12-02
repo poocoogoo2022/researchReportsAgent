@@ -123,6 +123,15 @@ def cmd_agent(args, cfg: Config, toolkit: Toolkit) -> int:
     if not answer.strip():
         print("模型未返回正文，未生成报告", file=sys.stderr)
         return 1
+    if args.command == "ask" and not args.quiet:
+        check = toolkit.citation_check(answer)
+        if not check["citations"]:
+            print("  引文校验：回答未引用正文节选编号", file=sys.stderr)
+        elif check["invalid"]:
+            print(f"  引文校验：{check['citations']} 处编号引用（{check['unique']} 个），"
+                  f"{len(check['invalid'])} 个无法定位：{', '.join(check['invalid'][:3])}", file=sys.stderr)
+        else:
+            print(f"  引文校验：{check['citations']} 处编号引用（{check['unique']} 个），全部可定位", file=sys.stderr)
     if getattr(args, "output", None):
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(answer + "\n", encoding="utf-8")

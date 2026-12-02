@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import date
 from typing import Any
 
 from . import analysis
 from .data import DataError, MarketData
+from .evidence import Evidence, index_passages
 from .pdf import ReportReader
 
 MAX_RESULT_CHARS = 12000
@@ -30,7 +32,8 @@ _DAYS = {"type": "integer", "description": "回看自然日天数，默认 90", 
 TOOL_SCHEMAS = [
     _schema("list_reports", "列出近期券商研报元数据（标题、机构、评级、日期、EPS 预测、report_id），不含正文。",
             {"code": _CODE, "days": _DAYS}, ["code"]),
-    _schema("read_report", "读取一份研报的正文节选及原始 PDF 链接。report_id 来自 list_reports。",
+    _schema("read_report", "读取一份研报的正文节选（按句编号，可在回答中用 [P001] 标注）及原始 PDF 链接。"
+            "report_id 来自 list_reports；重复读取同一份研报返回同一批编号。",
             {"code": _CODE, "report_id": {"type": "string"},
              "max_chars": {"type": "integer", "description": "最多返回字数，默认 6000", "minimum": 500, "maximum": 20000}},
             ["code", "report_id"]),
@@ -47,6 +50,9 @@ def _brief(r: dict[str, Any]) -> dict[str, Any]:
     return {k: r[k] for k in ("report_id", "date", "org", "rating", "title", "forecasts")}
 
 
+_CITATION = re.compile(r"[\[【（(]\s*(P\d{3,4})\s*[\]】）)]")
+
+
 class Toolkit:
     def __init__(self, market: MarketData, reader: ReportReader, today: date | None = None, max_reads: int = 6):
         self.market = market
@@ -54,6 +60,9 @@ class Toolkit:
         self.today = today or date.today()
         self.max_reads = max_reads
         self.reads = 0
+        # 本次运行分配的节选编号，供回答引用与事后校验。
+        self.passages: dict[str, Evidence] = {}
+        self._report_passages: dict[str, list[dict[str, Any]]] = {}
 
     # --- 工具实现 ---
     def list_reports(self, code: str, days: int = 90) -> list[dict[str, Any]]:
@@ -63,9 +72,33 @@ class Toolkit:
         if self.reads >= self.max_reads:
             return {"error": f"本次已读取 {self.max_reads} 份研报，达到上限，请基于已有信息作答"}
         r = self.market.find_report(code, report_id)
+        if report_id in self._report_passages:
+            return {**_brief(r), "pdf_url": r["pdf_url"], "passages": self._report_passages[report_id],
+                    "note": "该研报已读取过，编号与首次读取相同"}
         text = self.reader.read(r["pdf_url"], max_chars=max_chars)
         self.reads += 1
-        return {**_brief(r), "pdf_url": r["pdf_url"], "text": text}
+        indexed = index_passages({report_id: {"text": text}})
+        start = len(self.passages)
+        passages = []
+        for offset, passage in enumerate(indexed.values(), start=1):
+            passage_id = f"P{start + offset:03d}"
+            self.passages[passage_id] = passage
+            passages.append({"id": passage_id, "period": passage.period, "text": passage.quote})
+        self._report_passages[report_id] = passages
+        result = {**_brief(r), "pdf_url": r["pdf_url"], "passages": passages}
+        if not passages:
+            result["note"] = "正文未形成可引用节选，只能概括，不要标注编号"
+        return result
+
+    def citation_check(self, answer: str) -> dict[str, Any]:
+        """统计回答里的节选编号引用，并找出本次运行未分配的编号。"""
+        cited = _CITATION.findall(answer)
+        return {
+            "citations": len(cited),
+            "unique": len(set(cited)),
+            "invalid": sorted({pid for pid in cited if pid not in self.passages}),
+            "available": len(self.passages),
+        }
 
     def get_stock_info(self, code: str) -> dict[str, Any]:
         return self.market.stock_info(code)
