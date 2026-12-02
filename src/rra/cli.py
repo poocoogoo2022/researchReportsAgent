@@ -126,12 +126,15 @@ def cmd_agent(args, cfg: Config, toolkit: Toolkit) -> int:
     if args.command == "ask" and not args.quiet:
         check = toolkit.citation_check(answer)
         if not check["citations"]:
-            print("  引文校验：回答未引用正文节选编号", file=sys.stderr)
-        elif check["invalid"]:
-            print(f"  引文校验：{check['citations']} 处编号引用（{check['unique']} 个），"
-                  f"{len(check['invalid'])} 个无法定位：{', '.join(check['invalid'][:3])}", file=sys.stderr)
+            message = "  引文校验：回答未引用正文节选编号"
         else:
-            print(f"  引文校验：{check['citations']} 处编号引用（{check['unique']} 个），全部可定位", file=sys.stderr)
+            detail = "全部可定位" if not check["invalid"] else (
+                f"{len(check['invalid'])} 个无法定位：{', '.join(check['invalid'][:3])}")
+            message = f"  引文校验：{check['citations']} 处编号引用（{check['unique']} 个），{detail}"
+        if check["quotes"]:
+            message += (f"；{check['quotes']} 处引号内容中 {check['unmatched_quotes']} 处未在对应节选找到"
+                        if check["unmatched_quotes"] else f"；{check['quotes']} 处引号内容均可对应")
+        print(message, file=sys.stderr)
     if getattr(args, "output", None):
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(answer + "\n", encoding="utf-8")

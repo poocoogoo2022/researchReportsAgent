@@ -51,6 +51,12 @@ def _brief(r: dict[str, Any]) -> dict[str, Any]:
 
 
 _CITATION = re.compile(r"[\[【（(]\s*(P\d{3,4})\s*[\]】）)]")
+_QUOTE = re.compile(r"“([^”]{8,})”")
+_SPACE = re.compile(r"\s+")
+
+
+def _squash(text: str) -> str:
+    return _SPACE.sub("", text)
 
 
 class Toolkit:
@@ -91,13 +97,28 @@ class Toolkit:
         return result
 
     def citation_check(self, answer: str) -> dict[str, Any]:
-        """统计回答里的节选编号引用，并找出本次运行未分配的编号。"""
+        """统计节选编号引用、未分配的编号，以及引号内容是否出现在所引节选中。
+
+        引号比对只去空白后做逐字包含，不判断语义；同一行有多个编号时任一命中即可。
+        """
         cited = _CITATION.findall(answer)
+        quotes = unmatched = 0
+        for line in answer.splitlines():
+            ids = [pid for pid in _CITATION.findall(line) if pid in self.passages]
+            if not ids:
+                continue
+            texts = [_squash(self.passages[pid].quote) for pid in ids]
+            for quote in _QUOTE.findall(line):
+                quotes += 1
+                if not any(_squash(quote) in text for text in texts):
+                    unmatched += 1
         return {
             "citations": len(cited),
             "unique": len(set(cited)),
             "invalid": sorted({pid for pid in cited if pid not in self.passages}),
             "available": len(self.passages),
+            "quotes": quotes,
+            "unmatched_quotes": unmatched,
         }
 
     def get_stock_info(self, code: str) -> dict[str, Any]:

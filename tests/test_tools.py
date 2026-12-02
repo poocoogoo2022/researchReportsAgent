@@ -43,7 +43,8 @@ def test_citation_check_finds_unassigned_ids(fake_ak):
     tk = make_toolkit(fake_ak)
     tk.call("read_report", {"code": "600519", "report_id": "H3_A_1"})
     check = tk.citation_check("结论一 [P001]，结论二（P001），结论三 [P099]。")
-    assert check == {"citations": 3, "unique": 2, "invalid": ["P099"], "available": 1}
+    assert check == {"citations": 3, "unique": 2, "invalid": ["P099"], "available": 1,
+                     "quotes": 0, "unmatched_quotes": 0}
 
 
 def test_read_limit(fake_ak):
@@ -59,6 +60,14 @@ def test_errors_returned_as_text(fake_ak):
     assert "参数错误" in tk.call("list_reports", '{"symbol": "600519"}')
     assert "无效" in tk.call("get_stock_info", '{"code": "abc"}')
     assert "找不到" in tk.call("read_report", '{"code": "600519", "report_id": "zzz"}')
+
+
+def test_citation_check_compares_quoted_text(fake_ak):
+    tk = make_toolkit(fake_ak)
+    tk.call("read_report", {"code": "600519", "report_id": "H3_A_1"})
+    answer = "原文“正文内容：直销占比提升” [P001]，另一处“编造的内容在这里” [P001]。"
+    check = tk.citation_check(answer)
+    assert (check["quotes"], check["unmatched_quotes"]) == (2, 1)
 
 
 def test_performance_and_consensus(fake_ak):
