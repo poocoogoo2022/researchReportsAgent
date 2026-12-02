@@ -59,6 +59,33 @@ def test_peers_accepts_explicit_board_when_industry_missing():
     assert name == "白酒" and [p["code"] for p in peers] == ["600519"]
 
 
+def test_peers_failure_from_interface_suggests_explicit_list():
+    class Limited(FakeAk):
+        def stock_board_industry_name_em(self):
+            raise RuntimeError("Push2RateLimitError")
+
+    market = MarketData(NullCache(), ak=Limited())
+    with pytest.raises(DataError, match="--peers"):
+        market.peers("600519")
+
+
+def test_boards_and_constituents_are_cached(tmp_path):
+    class Counting(FakeAk):
+        calls = 0
+
+        def stock_board_industry_cons_em(self, symbol):
+            type(self).calls += 1
+            return super().stock_board_industry_cons_em(symbol)
+
+    from rra.cache import FileCache
+
+    market = MarketData(FileCache(tmp_path), ak=Counting())
+    first = market.peers("600519", limit=2)
+    second = market.peers("600519", limit=2)
+    assert first == second
+    assert Counting.calls == 1
+
+
 def test_peers_failure_suggests_explicit_list():
     class NoBoards(FakeAk):
         def stock_board_industry_name_em(self):

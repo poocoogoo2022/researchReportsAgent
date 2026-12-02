@@ -178,18 +178,27 @@ class MarketData:
     def peers(self, code: str, limit: int = 10, board: str | None = None) -> tuple[str, list[dict[str, Any]]]:
         """按个股行业找同板块股票，按成交额降序取前 limit 只；目标股票总在第一位。"""
         code = normalize_code(code)
-        target = board or self.stock_info(code)["industry"]
+        try:
+            target = board or self.stock_info(code)["industry"]
+        except DataError as exc:
+            raise DataError(f"{exc}；可改用 --peers 指定股票，或稍后重试") from exc
         want = board_key(target)
         if not want:
             raise DataError("无法从个股信息识别行业，请用 --industry 指定板块名或 --peers 指定股票")
-        boards = self.industry_boards()
+        try:
+            boards = self.industry_boards()
+        except DataError as exc:
+            raise DataError(f"{exc}；可改用 --peers 指定股票，或稍后重试") from exc
         matched = [b for b in boards if board_key(b["name"]) == want]
         if not matched:
             matched = [b for b in boards if want and want in board_key(b["name"])]
         if not matched:
             raise DataError(f"找不到与“{target}”匹配的行业板块，可用 --peers 指定股票")
         name = matched[0]["name"]
-        constituents = [c for c in self.industry_constituents(name) if c["code"]]
+        try:
+            constituents = [c for c in self.industry_constituents(name) if c["code"]]
+        except DataError as exc:
+            raise DataError(f"{exc}；可改用 --peers 指定股票，或稍后重试") from exc
         constituents.sort(key=lambda c: c["amount"] or 0, reverse=True)
         chosen = [{"code": code, "name": self.stock_info(code)["name"]}]
         for c in constituents:

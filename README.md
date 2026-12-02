@@ -46,7 +46,7 @@ rra industry 600519 --days 30 --peers 000858,000568,000596,600809,603369,002304 
 
 示例：[研报清单与统计](examples/reports-600519.txt) · [贵州茅台研报解读（真实 DeepSeek 输出的校订节选）](examples/digest-600519.md)。两个示例是 2026-11-23、30 天窗口的快照，正文段落经人工校订；实际运行结果以当天数据为准。
 
-一次完整演示（`reports` → `digest` → `ask`）的真实输出存档在 [examples/demo-2026-12-02](examples/demo-2026-12-02/)，含各命令的 stderr 诊断。
+一次完整演示（`reports` → `digest` → `ask` → `industry`）的真实输出存档在 [examples/demo-2026-12-02](examples/demo-2026-12-02/)，含各命令的 stderr 诊断。
 
 ## 架构
 
